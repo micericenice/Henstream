@@ -28,6 +28,7 @@
     "vite": "^8.4.0"
   },
   "optionalDependencies": {
-    "lightningcss-linux-x64-gnu": "1.29.2"
+    "@tailwindcss/oxide-linux-x64-gnu": "^4.3.5",
+    "lightningcss-linux-x64-gnu": "^1.29.2"
   }
 }
