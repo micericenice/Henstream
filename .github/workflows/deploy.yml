@@ -23,20 +23,20 @@ jobs:
           node-version: 20
 
       - name: Clean and Install Dependencies
-        working-directory: ./my-app
+        working-directory: ./Henstream
         run: |
           rm -rf ../node_modules ../package-lock.json node_modules package-lock.json
           npm install
           npm install --no-save lightningcss-linux-x64-gnu @tailwindcss/oxide-linux-x64-gnu
 
       - name: Build
-        working-directory: ./my-app
+        working-directory: ./Henstream
         run: npm run build
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./my-app/dist
+          path: ./Henstream/dist
 
   deploy:
     environment:
