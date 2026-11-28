@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { REIWA_TRACKS } from './data/tracks';
 import type { Track, ReiwaSeries, TrackCategory } from './types/music';
 import { formatDuration } from './utils/formatTime';
@@ -21,6 +21,10 @@ const CATEGORIES: TrackCategory[] = [
   'OST',
 ];
 
+function pickRandomTrack(tracks: Track[]): Track {
+  return tracks[Math.floor(Math.random() * tracks.length)];
+}
+
 export default function App() {
   const [selectedSeries, setSelectedSeries] = useState<ReiwaSeries | 'All'>('All');
   const [selectedCategory, setSelectedCategory] = useState<TrackCategory | 'All'>('All');
@@ -35,64 +39,81 @@ export default function App() {
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
-  const filteredTracks = REIWA_TRACKS.filter((track) => {
-  const matchesSeries =
-    selectedSeries === 'All' || track.series === selectedSeries;
-  const matchesCategory =
-    selectedCategory === 'All' || track.category === selectedCategory;
-  const query = searchQuery.toLowerCase().trim();
-    const matchesSearch = 
-      query === '' ||
-      track.title.toLowerCase().includes(query) ||
-      track.artist.toLowerCase().includes(query) ||
-      track.series.toLowerCase().includes(query);
-  return matchesSeries && matchesCategory && matchesSearch;
-});
+  const filteredTracks = useMemo(
+    () =>
+      REIWA_TRACKS.filter((track) => {
+        const matchesSeries =
+          selectedSeries === 'All' || track.series === selectedSeries;
+        const matchesCategory =
+          selectedCategory === 'All' || track.category === selectedCategory;
+        const query = searchQuery.toLowerCase().trim();
+        const matchesSearch =
+          query === '' ||
+          track.title.toLowerCase().includes(query) ||
+          track.artist.toLowerCase().includes(query) ||
+          track.series.toLowerCase().includes(query);
+        return matchesSeries && matchesCategory && matchesSearch;
+      }),
+    [selectedSeries, selectedCategory, searchQuery]
+  );
 
-  const sendYouTubeCommand = (func: string, args: unknown[] = []) => {
-    iframeRef.current?.contentWindow?.postMessage(
-      JSON.stringify({ event: 'command', func, args }),
-      '*'
-    );
-  };
+  const sendYouTubeCommand = useCallback(
+    (func: string, args: unknown[] = []) => {
+      iframeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: 'command', func, args }),
+        '*'
+      );
+    },
+    []
+  );
 
-  const handleNext = (isAutoAdvance = false) => {
-    const activeList = filteredTracks.length > 0 ? filteredTracks : REIWA_TRACKS;
+  const handleNext = useCallback(
+    (isAutoAdvance = false) => {
+      const activeList =
+        filteredTracks.length > 0 ? filteredTracks : REIWA_TRACKS;
 
-    // If a song ended naturally and Repeat One is active, restart current track
-    if (isAutoAdvance && repeatMode === 'one') {
-      setCurrentTime(0);
-      sendYouTubeCommand('seekTo', [0, true]);
-      sendYouTubeCommand('playVideo');
-      return;
-    }
+      // If a song ended naturally and Repeat One is active, restart current track
+      if (isAutoAdvance && repeatMode === 'one') {
+        setCurrentTime(0);
+        sendYouTubeCommand('seekTo', [0, true]);
+        sendYouTubeCommand('playVideo');
+        return;
+      }
 
-    // Shuffle mode: pick a different random track from the active playlist
-    if (isShuffle && activeList.length > 1) {
-      const otherTracks = activeList.filter((t) => t.id !== currentTrack.id);
-      const randomTrack = otherTracks[Math.floor(Math.random() * otherTracks.length)];
-      setCurrentTrack(randomTrack);
+      // Shuffle mode: pick a different random track from the active playlist
+      if (isShuffle && activeList.length > 1) {
+        const otherTracks = activeList.filter((t) => t.id !== currentTrack.id);
+        setCurrentTrack(pickRandomTrack(otherTracks));
+        setCurrentTime(0);
+        setIsPlaying(true);
+        return;
+      }
+
+      const currentIndex = activeList.findIndex((t) => t.id === currentTrack.id);
+      const isLastTrack = currentIndex === activeList.length - 1;
+
+      // If Repeat is Off and we're at the end of the playlist, stop cleanly
+      if (isAutoAdvance && repeatMode === 'off' && isLastTrack) {
+        setIsPlaying(false);
+        setCurrentTime(0);
+        sendYouTubeCommand('pauseVideo');
+        return;
+      }
+
+      const nextIndex =
+        currentIndex === -1 ? 0 : (currentIndex + 1) % activeList.length;
+      setCurrentTrack(activeList[nextIndex]);
       setCurrentTime(0);
       setIsPlaying(true);
-      return;
-    }
-
-    const currentIndex = activeList.findIndex((t) => t.id === currentTrack.id);
-    const isLastTrack = currentIndex === activeList.length - 1;
-
-    // If Repeat is Off and we're at the end of the playlist, stop cleanly
-    if (isAutoAdvance && repeatMode === 'off' && isLastTrack) {
-      setIsPlaying(false);
-      setCurrentTime(0);
-      sendYouTubeCommand('pauseVideo');
-      return;
-    }
-
-    const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % activeList.length;
-    setCurrentTrack(activeList[nextIndex]);
-    setCurrentTime(0);
-    setIsPlaying(true);
-  };
+    },
+    [
+      filteredTracks,
+      isShuffle,
+      currentTrack,
+      repeatMode,
+      sendYouTubeCommand,
+    ]
+  );
 
   const handlePrev = () => {
     if (currentTime > 3) {
@@ -116,17 +137,12 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!isPlaying) return;
-    // ...your interval code...
-  }, [isPlaying, currentTrack, isShuffle, repeatMode, filteredTracks]);
-
-  useEffect(() => {
     if (isPlaying) {
       sendYouTubeCommand('playVideo');
     } else {
       sendYouTubeCommand('pauseVideo');
     }
-  }, [isPlaying, currentTrack]);
+  }, [isPlaying, currentTrack, sendYouTubeCommand]);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -140,7 +156,7 @@ export default function App() {
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [isPlaying, currentTrack, isShuffle, repeatMode, filteredTracks]);
+  }, [isPlaying, currentTrack.duration, handleNext]);
 
   const handleSelectTrack = (track: Track) => {
     if (currentTrack.id === track.id) {
